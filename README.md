@@ -15,7 +15,8 @@ npm test
 ```
 
 - Varios tableros, cada uno con su color, columnas y etiquetas propias.
-- Tarjetas con título, descripción, etiquetas y color.
+- Tarjetas con título, descripción, etiquetas, color, **fecha de vencimiento** (se marca «Vence hoy» o «Vencida») y **prioridad** (Baja, Media, Alta, Urgente).
+- **Búsqueda y filtros** sobre el tablero actual: texto (título y descripción, sin distinguir mayúsculas ni tildes), etiqueta, prioridad y vencimiento. Solo cambian la vista: no se guardan ni se sincronizan.
 - Arrastra tarjetas y columnas para reordenarlas (Esc cancela el arrastre). Desde el teclado: Tab hasta una tarjeta, Enter para editarla y el selector «Columna» para moverla.
 - Los cambios se guardan solos en el servidor y se ven en otras pestañas y dispositivos.
 

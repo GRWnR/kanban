@@ -21,6 +21,14 @@
   <input type="file" id="importFile" accept="application/json,.json" hidden>
   <button id="logout" title="Cerrar la sesión en este navegador">Salir</button>
 </header>
+<div class="filters" role="search" aria-label="Filtrar tarjetas">
+  <input type="search" id="fQ" placeholder="Buscar tarjetas…" aria-label="Buscar en título y descripción" autocomplete="off">
+  <select id="fLabel" aria-label="Filtrar por etiqueta"></select>
+  <select id="fPrio" aria-label="Filtrar por prioridad"></select>
+  <select id="fDue" aria-label="Filtrar por vencimiento"></select>
+  <button id="fClear" hidden>Limpiar filtros</button>
+  <span id="fCount" class="count" aria-live="polite"></span>
+</div>
 <div id="notice" class="notice" role="alert" hidden></div>
 <main id="board" class="board"></main>
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>

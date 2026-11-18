@@ -1,4 +1,4 @@
-import { uid, color, optColor, newBoard, normalize } from "./normalize.js";
+import { uid, color, optColor, optDate, optPriority, PRIORITIES, newBoard, normalize } from "./normalize.js";
 
 const KEY = "kanban-v1"; // caché local y origen de la migración inicial a la nube
 const $ = s => document.querySelector(s);
@@ -169,6 +169,53 @@ function showLogin(message) {
 let loginPromise = null; // evita abrir dos diálogos si varias peticiones reciben 401 a la vez
 const login = message => loginPromise ??= showLogin(message).finally(() => { loginPromise = null; });
 
+/* ---------- Filtros (estado de vista: no se guarda ni se sincroniza) ---------- */
+const filters = { q: "", label: "", prio: "", due: "" };
+const filtering = () => Object.values(filters).some(Boolean);
+const fold = s => String(s).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const DUE_FILTERS = { overdue: "Vencidas", today: "Vencen hoy", week: "Próximos 7 días", none: "Sin fecha" };
+const shortDate = due => new Date(due + "T00:00:00").toLocaleDateString("es", { day: "numeric", month: "short" });
+
+/* `today` y `weekEnd` son "YYYY-MM-DD" en hora local; las fechas ISO se comparan como texto. */
+function matches(k, today, weekEnd) {
+  if (filters.q && !fold(k.title + " " + k.desc).includes(fold(filters.q))) return false;
+  if (filters.label && !k.labels.includes(filters.label)) return false;
+  if (filters.prio && (filters.prio === "none" ? k.priority : k.priority !== filters.prio)) return false;
+  switch (filters.due) {
+    case "overdue": return !!k.due && k.due < today;
+    case "today": return k.due === today;
+    case "week": return !!k.due && k.due >= today && k.due <= weekEnd;
+    case "none": return !k.due;
+    default: return true;
+  }
+}
+
+function cardMeta(k, today) {
+  const out = [];
+  if (k.priority) out.push(`<span class="badge prio-${k.priority}">${esc(PRIORITIES[k.priority])}</span>`);
+  if (k.due) {
+    const [cls, text] = k.due < today ? ["due-overdue", `Vencida ${shortDate(k.due)}`]
+      : k.due === today ? ["due-today", "Vence hoy"] : ["", shortDate(k.due)];
+    out.push(`<span class="badge ${cls}" title="Vencimiento: ${esc(k.due)}">${esc(text)}</span>`);
+  }
+  return out.length ? `<div class="meta">${out.join("")}</div>` : "";
+}
+
+function renderFilters(b) {
+  const setOptions = (el, html, value) => { if (el.innerHTML !== html) el.innerHTML = html; el.value = value; };
+  if (filters.label && !b.labels.some(l => l.id === filters.label)) filters.label = ""; // las etiquetas son por tablero
+  setOptions($("#fLabel"), `<option value="">Todas las etiquetas</option>` +
+    b.labels.map(l => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join(""), filters.label);
+  setOptions($("#fPrio"), `<option value="">Todas las prioridades</option><option value="none">Sin prioridad</option>` +
+    Object.entries(PRIORITIES).map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join(""), filters.prio);
+  setOptions($("#fDue"), `<option value="">Cualquier vencimiento</option>` +
+    Object.entries(DUE_FILTERS).map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join(""), filters.due);
+  $("#fClear").hidden = !filtering();
+  const total = document.querySelectorAll("#board .card").length;
+  $("#fCount").textContent = filtering() ? `${document.querySelectorAll("#board .card:not([hidden])").length} de ${total} tarjetas` : "";
+}
+
 /* ---------- Render ---------- */
 function render() {
   const sel = $("#boardSelect");
@@ -181,7 +228,11 @@ function render() {
   document.body.style.setProperty("--board-color", bc);
   document.body.style.setProperty("--board-ink", ink(bc));
   document.body.style.setProperty("--bar-ink", ink(shade(bc, 0.7)));
+  document.body.style.setProperty("--filters-ink", ink(shade(bc, 0.82))); // el velo de los filtros (.18) oscurece menos que el de la cabecera (.3)
   const lbl = id => b.labels.find(l => l.id === id);
+  const now = new Date(), today = ymd(now);
+  now.setDate(now.getDate() + 7);
+  const weekEnd = ymd(now);
   $("#board").innerHTML = b.columns.map(c => `
     <section class="column${optColor(c.color) ? " colored" : ""}" data-id="${esc(c.id)}" ${paint(c.color)}>
       <div class="col-head" draggable="true">
@@ -191,16 +242,28 @@ function render() {
         <button class="icon" data-act="del-col" title="Eliminar" aria-label="Eliminar columna">🗑</button>
       </div>
       <div class="cards">${c.cards.map(k => `
-        <article class="card${optColor(k.color) ? " colored" : ""}" draggable="true" tabindex="0" role="button" data-id="${esc(k.id)}" ${paint(k.color)}>
+        <article class="card${optColor(k.color) ? " colored" : ""}" draggable="true" tabindex="0" role="button" data-id="${esc(k.id)}" ${paint(k.color)}${matches(k, today, weekEnd) ? "" : " hidden"}>
           ${k.labels.some(lbl) ? `<div class="chips">${k.labels.filter(lbl).map(id => `<span class="chip" ${paint(lbl(id).color)}>${esc(lbl(id).name)}</span>`).join("")}</div>` : ""}
-          <h4>${esc(k.title)}</h4>${k.desc ? `<p>${esc(k.desc)}</p>` : ""}
+          <h4>${esc(k.title)}</h4>${k.desc ? `<p>${esc(k.desc)}</p>` : ""}${cardMeta(k, today)}
         </article>`).join("")}</div>
       <button class="add" data-act="add-card">+ Añadir tarjeta</button>
     </section>`).join("") + `<button class="add-col" data-act="add-col">+ Añadir columna</button>`;
+  renderFilters(b);
 }
 
 /* ---------- Acciones ---------- */
 $("#boardSelect").onchange = e => { state.current = e.target.value; update(); };
+
+/* Los filtros solo cambian la vista: render() sin save(). */
+$("#fQ").oninput = e => { filters.q = e.target.value.trim(); render(); };
+for (const [id, key] of [["#fLabel", "label"], ["#fPrio", "prio"], ["#fDue", "due"]]) {
+  $(id).onchange = e => { filters[key] = e.target.value; render(); };
+}
+$("#fClear").onclick = () => {
+  Object.assign(filters, { q: "", label: "", prio: "", due: "" });
+  $("#fQ").value = "";
+  render();
+};
 $("#newBoard").onclick = () => ask("Nuevo tablero", "Nombre", "", v => { const b = newBoard(v); state.boards.push(b); state.current = b.id; update(); });
 $("#renameBoard").onclick = () => ask("Renombrar tablero", "Nombre", board().name, v => { board().name = v; update(); });
 $("#changeBoardColor").onclick = () => {
@@ -260,6 +323,11 @@ function cardDlg(col, card) {
   openDlg(`<h2>${isNew ? "Nueva tarjeta" : "Editar tarjeta"}</h2>
     <label>Título<input type="text" name="t" value="${esc(card?.title)}" required maxlength="200"></label>
     <label>Descripción<textarea name="d">${esc(card?.desc)}</textarea></label>
+    <div class="field-row">
+      <label>Vencimiento<input type="date" name="due" value="${esc(optDate(card?.due))}"></label>
+      <label>Prioridad<select name="prio"><option value="">Sin prioridad</option>${Object.entries(PRIORITIES).map(([v, n]) =>
+        `<option value="${v}"${card?.priority === v ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+    </div>
     <label>Columna<select name="col">${cols}</select></label>
     <div><strong>Etiquetas</strong>${labels}</div>
     <div class="color-row"><strong>Color</strong><input type="color" name="c" value="${optColor(card?.color) || "#ffffff"}">
@@ -271,9 +339,10 @@ function cardDlg(col, card) {
       const ls = [...f.querySelectorAll("[name=lb]:checked")].map(i => i.value);
       const c = f.nc.checked ? null : optColor(f.c.value);
       const dest = b.columns.find(x => x.id === f.col.value) || col;
-      if (isNew) dest.cards.push({ id: uid(), title, desc: f.d.value, labels: ls, color: c });
+      const due = optDate(f.due.value), priority = optPriority(f.prio.value);
+      if (isNew) dest.cards.push({ id: uid(), title, desc: f.d.value, labels: ls, color: c, due, priority });
       else {
-        Object.assign(card, { title, desc: f.d.value, labels: ls, color: c });
+        Object.assign(card, { title, desc: f.d.value, labels: ls, color: c, due, priority });
         if (dest !== col) { col.cards = col.cards.filter(k => k !== card); dest.cards.push(card); }
       }
       update();
@@ -375,7 +444,7 @@ $("#logout").onclick = async () => {
 };
 
 /* ---------- Arranque ---------- */
-const shell = document.querySelectorAll(".topbar, #board");
+const shell = document.querySelectorAll(".topbar, .filters, #board");
 shell.forEach(el => el.inert = true); // sin datos cargados no se puede interactuar
 await init();
 shell.forEach(el => el.inert = false);

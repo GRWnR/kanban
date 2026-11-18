@@ -4,6 +4,14 @@ export const COLORS = ["#61bd4f", "#f2d600", "#ff9f1a", "#eb5a46", "#c377e0", "#
 export const HEX = /^#[0-9a-f]{6}$/i;
 export const color = value => HEX.test(value) ? value : COLORS[5];
 export const optColor = value => HEX.test(value) ? value : null;
+export const PRIORITIES = { low: "Baja", medium: "Media", high: "Alta", urgent: "Urgente" };
+export const optPriority = value => typeof value === "string" && Object.hasOwn(PRIORITIES, value) ? value : null;
+/* Fecha "YYYY-MM-DD" que exista de verdad (rechaza 2026-02-31); si no, null. */
+export const optDate = value => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const d = new Date(value + "T00:00:00Z");
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value ? value : null;
+};
 
 export function newBoard(name) {
   return {
@@ -28,7 +36,8 @@ export function normalize(s) {
         id: id(c.id), name: str(c.name) || "Columna", color: optColor(c.color),
         cards: list(c.cards).map(k => ({
           id: id(k.id), title: str(k.title) || "Sin título", desc: str(k.desc),
-          labels: (Array.isArray(k.labels) ? k.labels : []).filter(x => known.has(x)), color: optColor(k.color)
+          labels: (Array.isArray(k.labels) ? k.labels : []).filter(x => known.has(x)), color: optColor(k.color),
+          due: optDate(k.due), priority: optPriority(k.priority)
         }))
       }))
     };

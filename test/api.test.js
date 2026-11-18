@@ -111,6 +111,22 @@ test("PUT normaliza colores y etiquetas desconocidas", async () => {
   await app.close();
 });
 
+test("PUT conserva due y priority válidos y normaliza los inválidos sin dar 400", async () => {
+  const { app, session } = await setup();
+  const headers = await session();
+  const s = sample();
+  s.boards[0].columns[0].cards = [
+    { id: "k1", title: "Buena", due: "2026-03-15", priority: "urgent" },
+    { id: "k2", title: "Mala", due: "2026-02-31", priority: "enorme" }
+  ];
+  const put = await app.inject({ method: "PUT", url: "/api/state", headers, payload: { state: s, version: 0 } });
+  assert.equal(put.statusCode, 200);
+  const [k1, k2] = (await app.inject({ url: "/api/state", headers })).json().state.boards[0].columns[0].cards;
+  assert.deepEqual([k1.due, k1.priority], ["2026-03-15", "urgent"]);
+  assert.deepEqual([k2.due, k2.priority], [null, null]);
+  await app.close();
+});
+
 test("PUT rechaza Content-Type que no sea JSON (defensa CSRF)", async () => {
   const { app, session } = await setup();
   const headers = { ...(await session()), "content-type": "text/plain" };
